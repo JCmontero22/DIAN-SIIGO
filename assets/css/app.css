@@ -1,0 +1,16 @@
+:root { --app-color: #1f4e79; }
+body { background: #f4f6f9; }
+.bg-app { background: var(--app-color); }
+.btn-primary { --bs-btn-bg: var(--app-color); --bs-btn-border-color: var(--app-color); --bs-btn-hover-bg: #173d5f; --bs-btn-hover-border-color: #173d5f; }
+.nav-pills .nav-link.active { background: var(--app-color); }
+.zona-archivo { border: 2px dashed #b8c4d3; cursor: pointer; padding: 2.5rem 1rem; transition: background .15s, border-color .15s; }
+.zona-archivo:hover, .zona-archivo.activa { background: #eef4fb; border-color: var(--app-color); }
+.fila-comp { cursor: pointer; }
+.tabla-terceros td { vertical-align: middle; }
+.table-warning-subtle { --bs-table-bg: #fff8e1; }
+.card-header { font-size: .95rem; }
+footer { font-size: .8rem; }
+.tabla-terceros .t-cuenta { min-width: 220px; }
+.tabla-terceros .t-regimen { min-width: 115px; }
+.tabla-terceros .t-declarante { min-width: 75px; }
+.tabla-terceros .t-concepto { min-width: 140px; }
