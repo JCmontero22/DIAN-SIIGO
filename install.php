@@ -6,15 +6,28 @@
 declare(strict_types=1);
 require_once __DIR__ . '/inc/db.php';
 
-$yaInstalado = is_file(__DIR__ . '/config.php');
+$cfgExistente = is_file(__DIR__ . '/config.php') ? require __DIR__ . '/config.php' : null;
+$yaInstalado = false;
+$soloTablas = false;
+if (is_array($cfgExistente)) {
+    try {
+        $pdoTmp = db_conectar($cfgExistente);
+        $pdoTmp->query('SELECT 1 FROM usuarios LIMIT 1');
+        $yaInstalado = true;
+    } catch (Throwable $e) {
+        $soloTablas = true; // config.php existe pero la base está vacía
+    }
+}
 $error = '';
 $configTexto = '';
 $ok = false;
 
 if (!$yaInstalado && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $driver = $_POST['driver'] === 'sqlite' ? 'sqlite' : 'mysql';
-    $c = ['driver' => $driver];
-    if ($driver === 'mysql') {
+    $driver = $soloTablas ? ($cfgExistente['driver'] ?? 'mysql') : ($_POST['driver'] === 'sqlite' ? 'sqlite' : 'mysql');
+    $c = $soloTablas ? $cfgExistente : ['driver' => $driver];
+    if ($soloTablas) {
+        // usa la conexión de config.php
+    } elseif ($driver === 'mysql') {
         $c += ['host' => trim($_POST['host']), 'port' => (int)($_POST['port'] ?: 3306), 'database' => trim($_POST['database']),
                'user' => trim($_POST['user']), 'password' => (string)$_POST['password']];
     } else {
@@ -43,9 +56,11 @@ if (!$yaInstalado && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $st = $pdo->prepare('INSERT INTO usuarios (usuario, nombre, clave_hash, creado) VALUES (?, ?, ?, ?)');
         $st->execute([$usuario, $nombre, password_hash($clave, PASSWORD_DEFAULT), ahora()]);
 
-        $configTexto = "<?php\n// Configuración generada por install.php\nreturn " . var_export($c, true) . ";\n";
-        if (@file_put_contents(__DIR__ . '/config.php', $configTexto) !== false) {
-            $configTexto = '';
+        if (!$soloTablas) {
+            $configTexto = "<?php\n// Configuración generada por install.php\nreturn " . var_export($c, true) . ";\n";
+            if (@file_put_contents(__DIR__ . '/config.php', $configTexto) !== false) {
+                $configTexto = '';
+            }
         }
         $ok = true;
     } catch (Throwable $e) {
@@ -75,6 +90,9 @@ if (!$yaInstalado && $_SERVER['REQUEST_METHOD'] === 'POST') {
 <?php else: ?>
   <?php if ($error): ?><div class="alert alert-danger"><?= htmlspecialchars($error) ?></div><?php endif; ?>
   <form method="post" class="card card-body shadow-sm">
+    <?php if ($soloTablas): ?>
+    <div class="alert alert-info">Ya existe <code>config.php</code> y la conexión funciona, pero la base de datos está vacía. Cree el usuario administrador y el instalador creará las tablas.</div>
+    <?php else: ?>
     <h2 class="h5">1. Base de datos</h2>
     <div class="mb-3">
       <label class="form-label">Motor</label>
@@ -91,7 +109,8 @@ if (!$yaInstalado && $_SERVER['REQUEST_METHOD'] === 'POST') {
       <div class="col-md-4"><label class="form-label">Contraseña</label><input name="password" type="password" class="form-control"></div>
       <div class="form-text">Cree antes la base de datos vacía desde el panel del hosting (cPanel → Bases de datos MySQL).</div>
     </div>
-    <h2 class="h5 mt-2">2. Usuario administrador</h2>
+    <?php endif; ?>
+    <h2 class="h5 mt-2">Usuario administrador</h2>
     <div class="row g-3 mb-4">
       <div class="col-md-4"><label class="form-label">Usuario</label><input name="admin_usuario" class="form-control" required></div>
       <div class="col-md-4"><label class="form-label">Nombre</label><input name="admin_nombre" class="form-control" required></div>
@@ -100,7 +119,7 @@ if (!$yaInstalado && $_SERVER['REQUEST_METHOD'] === 'POST') {
     <button class="btn btn-primary">Instalar</button>
   </form>
   <script>
-    document.getElementById('driver').addEventListener('change', function () {
+    if (document.getElementById('driver')) document.getElementById('driver').addEventListener('change', function () {
       document.getElementById('mysql').style.display = this.value === 'mysql' ? '' : 'none';
     });
   </script>

@@ -13,6 +13,27 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/empresa.php';
 require_once __DIR__ . '/motor.php';
 
+// Errores no controlados: mensaje claro en vez de una página "Error 500" en blanco
+set_exception_handler(function (Throwable $e) {
+    error_log('[dian-siigo] ' . $e->getMessage() . ' en ' . $e->getFile() . ':' . $e->getLine());
+    if (!headers_sent()) {
+        http_response_code(500);
+    }
+    $msg = $e->getMessage();
+    $tablas = $e instanceof PDOException && preg_match('/(doesn.t exist|no such table|42S02)/i', $msg);
+    if (str_contains($_SERVER['SCRIPT_NAME'] ?? '', '/api/')) {
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['ok' => false, 'error' => $tablas ? 'Faltan las tablas de la base de datos. Abra install.php.' : $msg], JSON_UNESCAPED_UNICODE);
+        return;
+    }
+    echo '<!DOCTYPE html><meta charset="utf-8"><div style="font-family:system-ui;max-width:640px;margin:3rem auto">';
+    echo '<h1 style="font-size:1.4rem">Algo falló</h1>';
+    echo $tablas
+        ? '<p>La base de datos está vacía: faltan las tablas. Abra <a href="install.php">install.php</a> para crearlas o importe <code>database.sql</code> en phpMyAdmin.</p>'
+        : '<p>' . htmlspecialchars($msg) . '</p><p>Abra <a href="diagnostico.php">diagnostico.php</a> para revisar la instalación.</p>';
+    echo '</div>';
+});
+
 if (session_status() !== PHP_SESSION_ACTIVE) {
     session_set_cookie_params(['httponly' => true, 'samesite' => 'Lax', 'secure' => !empty($_SERVER['HTTPS'])]);
     session_name('dian_siigo');
