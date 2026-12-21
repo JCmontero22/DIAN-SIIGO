@@ -2,9 +2,9 @@
 // Configuración generada por install.php
 return array (
   'driver' => 'mysql',
-  'host' => 'localhost',
+  'host' => '127.0.0.1',
   'port' => 3306,
-  'database' => 'contador',
-  'user' => 'root',
-  'password' => '',
+  'database' => 'jcmonter_dev',
+  'user' => 'jcmonter_dev94',
+  'password' => 'Stratovarius94@',
 );
