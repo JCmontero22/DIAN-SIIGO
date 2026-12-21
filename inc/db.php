@@ -1,4 +1,15 @@
 <?php
+// Compatibilidad con PHP 7.4: funciones que solo existen desde PHP 8.0
+if (!function_exists('str_contains')) {
+    function str_contains($haystack, $needle) { return $needle === '' || strpos((string)$haystack, (string)$needle) !== false; }
+}
+if (!function_exists('str_starts_with')) {
+    function str_starts_with($haystack, $needle) { return strncmp((string)$haystack, (string)$needle, strlen((string)$needle)) === 0; }
+}
+if (!function_exists('str_ends_with')) {
+    function str_ends_with($haystack, $needle) { $n = strlen((string)$needle); return $n === 0 || substr((string)$haystack, -$n) === (string)$needle; }
+}
+
 /**
  * Conexión a la base de datos y esquema.
  * Soporta MySQL/MariaDB (lo normal en un hosting) y SQLite (sin servidor de base de datos).
