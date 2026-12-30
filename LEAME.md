@@ -22,7 +22,7 @@ Recomendaciones:
 1. **Empresas**: cree la empresa con su NIT, sin dígito de verificación.
 2. **Configuración**: revise las cuentas, los tipos de comprobante y los consecutivos iniciales. Los valores iniciales son los que definió el contador.
 3. **Cuentas**: pegue el plan de cuentas exportado de Siigo (código y nombre). Así el sistema avisa si una cuenta no existe.
-4. **Procesar reporte**: suba el Excel de la DIAN tal como se descarga, o los XML / ZIP de las facturas electrónicas (varios a la vez; los ZIP que envían los proveedores con XML y PDF sirven tal cual). Con XML el sistema usa el prefijo, número y vencimiento reales, separa el IVA por tarifa y compara la retención calculada con la que informa la factura.
+4. **Procesar reporte**: suba juntos el Excel de la DIAN y el ZIP con los XML de las facturas (varios archivos a la vez; los ZIP con XML y PDF sirven tal cual). El sistema cruza el Excel con los XML por CUFE (o por número, o por emisor + receptor + fecha + total si el Excel no trae CUFE): usa los datos exactos del XML y avisa qué documentos del Excel no tienen XML, qué XML no están en el Excel y qué totales no coinciden. También se puede subir solo el Excel o solo los XML.
    - Los proveedores nuevos aparecen como pendientes. Asigne su cuenta, régimen, si es declarante y el concepto de retención, y guarde. El sistema los recuerda para los meses siguientes.
    - Revise la vista previa (comprobantes, excluidos, advertencias) y pulse **Generar archivo para Siigo**.
 5. Suba el Excel descargado en Siigo Nube, en la opción de importación de comprobantes contables.
