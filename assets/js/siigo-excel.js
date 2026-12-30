@@ -24,11 +24,11 @@
     return partes.filter(function (p) { return p.length; });
   }
 
-  function libro(columnas, filas) {
+  function libro(columnas, filas, hoja) {
     var ws = XLSX.utils.aoa_to_sheet([columnas].concat(filas));
     ws['!cols'] = columnas.map(function (c, i) { return {wch: (i === 19 || i === 23) ? 40 : 14}; });
     var wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Datos');
+    XLSX.utils.book_append_sheet(wb, ws, hoja || 'Datos');
     return wb;
   }
 
@@ -45,7 +45,7 @@
    * Descarga el archivo (o el ZIP con las partes). Devuelve una promesa con la lista de partes:
    * [{nombre, filas, comprobantes}]
    */
-  function descargar(columnas, filas, base, max) {
+  function descargar(columnas, filas, base, max, hoja) {
     var partes = partir(filas, max);
     var info = partes.map(function (p, i) {
       var comps = {};
@@ -54,12 +54,12 @@
         filas: p.length, comprobantes: Object.keys(comps).length, datos: p};
     });
     if (info.length === 1) {
-      XLSX.writeFile(libro(columnas, info[0].datos), info[0].nombre);
+      XLSX.writeFile(libro(columnas, info[0].datos, hoja), info[0].nombre);
       return Promise.resolve(info);
     }
     var zip = new JSZip();
     info.forEach(function (p) {
-      zip.file(p.nombre, XLSX.write(libro(columnas, p.datos), {bookType: 'xlsx', type: 'array'}));
+      zip.file(p.nombre, XLSX.write(libro(columnas, p.datos, hoja), {bookType: 'xlsx', type: 'array'}));
     });
     return zip.generateAsync({type: 'blob'}).then(function (blob) {
       descargarBlob(blob, base + '.zip');

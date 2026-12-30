@@ -55,6 +55,35 @@ CREATE TABLE IF NOT EXISTS terceros (
   FOREIGN KEY (empresa_id) REFERENCES empresas(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS terceros_siigo (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  empresa_id INT UNSIGNED NOT NULL,
+  nit VARCHAR(20) NOT NULL,
+  tipo_id VARCHAR(4) NOT NULL DEFAULT '31',
+  tipo_persona VARCHAR(12) NOT NULL DEFAULT 'Empresa',
+  razon_social VARCHAR(200) NULL,
+  nombres VARCHAR(100) NULL,
+  apellidos VARCHAR(100) NULL,
+  nombre_comercial VARCHAR(200) NULL,
+  direccion VARCHAR(200) NULL,
+  pais VARCHAR(10) NULL,
+  departamento VARCHAR(10) NULL,
+  ciudad VARCHAR(10) NULL,
+  telefono VARCHAR(30) NULL,
+  correo VARCHAR(150) NULL,
+  regimen_iva VARCHAR(40) NULL,
+  resp_fiscal VARCHAR(20) NULL,
+  codigo_postal VARCHAR(10) NULL,
+  es_cliente TINYINT NOT NULL DEFAULT 0,
+  es_proveedor TINYINT NOT NULL DEFAULT 0,
+  fuente VARCHAR(10) NOT NULL DEFAULT 'excel',
+  estado VARCHAR(12) NOT NULL DEFAULT 'pendiente',
+  exportado DATETIME NULL,
+  actualizado DATETIME NOT NULL,
+  UNIQUE (empresa_id, nit),
+  FOREIGN KEY (empresa_id) REFERENCES empresas(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS uvt (
   anio INT NOT NULL PRIMARY KEY,
   valor DECIMAL(12,2) NOT NULL,

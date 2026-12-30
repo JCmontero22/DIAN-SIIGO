@@ -41,6 +41,41 @@
     return new DOMParser().parseFromString(texto, 'application/xml');
   }
 
+  // Datos del tercero (para crearlo en Siigo): tipo de persona, documento, dirección, contacto, responsabilidades
+  function datosParte(envoltura) {
+    var party = hijo(envoltura, 'Party');
+    if (!party) return null;
+    var esquema = ruta(party, 'PartyTaxScheme');
+    var legal = ruta(party, 'PartyLegalEntity');
+    var idEl = hijo(esquema, 'CompanyID') || hijo(legal, 'CompanyID') || ruta(party, 'PartyIdentification/ID');
+    var nit = txt(idEl).replace(/[^0-9A-Za-z]/g, '');
+    if (!nit) return null;
+    var dir = ruta(party, 'PhysicalLocation/Address') || ruta(esquema, 'RegistrationAddress') || ruta(legal, 'RegistrationAddress');
+    var persona = hijo(party, 'Person') || profundo(party, 'Person');
+    var contacto = hijo(party, 'Contact');
+    var tel = txt(hijo(contacto, 'Telephone')).split('|').filter(function (x) { return /\d{7,}/.test(x); })[0] || '';
+    var esquemaIva = txt(ruta(esquema, 'TaxScheme/ID'));
+    return {
+      nit: nit,
+      tipo_id: idEl && idEl.getAttribute ? (idEl.getAttribute('schemeName') || '') : '',
+      dv: idEl && idEl.getAttribute ? (idEl.getAttribute('schemeID') || '') : '',
+      naturaleza: txt(hijo(envoltura, 'AdditionalAccountID')),
+      razon_social: txt(hijo(esquema, 'RegistrationName')) || txt(hijo(legal, 'RegistrationName')),
+      nombre_comercial: txt(ruta(party, 'PartyName/Name')),
+      nombres: [txt(hijo(persona, 'FirstName')), txt(hijo(persona, 'MiddleName'))].filter(Boolean).join(' '),
+      apellidos: txt(hijo(persona, 'FamilyName')),
+      direccion: txt(ruta(dir, 'AddressLine/Line')),
+      pais: txt(ruta(dir, 'Country/IdentificationCode')),
+      departamento: txt(hijo(dir, 'CountrySubentityCode')),
+      ciudad: txt(hijo(dir, 'ID')),
+      codigo_postal: txt(hijo(dir, 'PostalZone')),
+      telefono: tel.replace(/\D/g, ''),
+      correo: txt(hijo(contacto, 'ElectronicMail')),
+      responsabilidades: txt(hijo(esquema, 'TaxLevelCode')),
+      responsable_iva: esquemaIva === '01' ? '1' : (esquemaIva === 'ZZ' ? '0' : '')
+    };
+  }
+
   /** Devuelve el documento o lanza un error con el motivo. */
   function leer(texto, parser, nombreArchivo) {
     var doc = parsear(texto, parser);
@@ -136,7 +171,9 @@
       total: r2(total),
       retenciones_xml: retenciones,
       estado: estado,
-      referencia: txt(ruta(raizEl, 'BillingReference/InvoiceDocumentReference/ID'))
+      referencia: txt(ruta(raizEl, 'BillingReference/InvoiceDocumentReference/ID')),
+      emisor_datos: datosParte(hijo(raizEl, 'AccountingSupplierParty')),
+      receptor_datos: datosParte(hijo(raizEl, 'AccountingCustomerParty'))
     };
   }
 

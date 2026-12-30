@@ -12,6 +12,7 @@ mb_internal_encoding('UTF-8');
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/empresa.php';
 require_once __DIR__ . '/motor.php';
+require_once __DIR__ . '/terceros_siigo.php';
 
 // Errores no controlados: mensaje claro en vez de una página "Error 500" en blanco
 set_exception_handler(function (Throwable $e) {
@@ -41,7 +42,7 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 }
 
 const APP_NOMBRE = 'DIAN → Siigo';
-const APP_VERSION = '1.0';
+const APP_VERSION = '1.3';
 
 function h($v): string
 {

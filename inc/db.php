@@ -37,7 +37,32 @@ function db(): PDO
         exit;
     }
     $pdo = db_conectar($c);
+    db_migrar($pdo, $c['driver'] ?? 'mysql');
     return $pdo;
+}
+
+/**
+ * Crea las tablas que se agregaron en versiones nuevas, en instalaciones que ya existían.
+ * Solo corre si falta alguna; no toca datos.
+ */
+function db_migrar(PDO $pdo, string $driver): void
+{
+    try {
+        $pdo->query('SELECT 1 FROM terceros_siigo LIMIT 1');
+        return;
+    } catch (Throwable $e) {
+        // falta la tabla: se crea abajo
+    }
+    try {
+        $pdo->query('SELECT 1 FROM empresas LIMIT 1');
+    } catch (Throwable $e) {
+        return; // base vacía: la crea install.php
+    }
+    foreach (db_esquema($driver) as $sql) {
+        if (stripos($sql, 'terceros_siigo') !== false) {
+            $pdo->exec($sql);
+        }
+    }
 }
 
 function db_conectar(array $c): PDO
@@ -150,6 +175,34 @@ function db_esquema(string $driver): array
             tipo_comprobante INT NOT NULL,
             consecutivo INT NOT NULL,
             FOREIGN KEY (lote_id) REFERENCES lotes(id) ON DELETE CASCADE
+        )$fin",
+        "CREATE TABLE IF NOT EXISTS terceros_siigo (
+            id $pk,
+            empresa_id $fk NOT NULL,
+            nit VARCHAR(20) NOT NULL,
+            tipo_id VARCHAR(4) NOT NULL DEFAULT '31',
+            tipo_persona VARCHAR(12) NOT NULL DEFAULT 'Empresa',
+            razon_social VARCHAR(200) NULL,
+            nombres VARCHAR(100) NULL,
+            apellidos VARCHAR(100) NULL,
+            nombre_comercial VARCHAR(200) NULL,
+            direccion VARCHAR(200) NULL,
+            pais VARCHAR(10) NULL,
+            departamento VARCHAR(10) NULL,
+            ciudad VARCHAR(10) NULL,
+            telefono VARCHAR(30) NULL,
+            correo VARCHAR(150) NULL,
+            regimen_iva VARCHAR(40) NULL,
+            resp_fiscal VARCHAR(20) NULL,
+            codigo_postal VARCHAR(10) NULL,
+            es_cliente TINYINT NOT NULL DEFAULT 0,
+            es_proveedor TINYINT NOT NULL DEFAULT 0,
+            fuente VARCHAR(10) NOT NULL DEFAULT 'excel',
+            estado VARCHAR(12) NOT NULL DEFAULT 'pendiente',
+            exportado DATETIME NULL,
+            actualizado DATETIME NOT NULL,
+            UNIQUE (empresa_id, nit),
+            FOREIGN KEY (empresa_id) REFERENCES empresas(id) ON DELETE CASCADE
         )$fin",
         "CREATE INDEX idx_lote_docs_key ON lote_docs (empresa_id, doc_key)",
     ];

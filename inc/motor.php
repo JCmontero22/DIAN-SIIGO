@@ -115,6 +115,7 @@ function motor_procesar(int $empresaId, array $docs, bool $guardar = false, stri
     $vistos = [];
     $ocurrencias = [];
     $difRet = [];
+    $tercerosDoc = [];
     $cruce = [];
     $listaCruce = [];
 
@@ -223,6 +224,20 @@ function motor_procesar(int $empresaId, array $docs, bool $guardar = false, stri
         } else {
             $excluir($d, 'No es de esta empresa (NIT distinto)');
             continue;
+        }
+        // Datos del tercero para el archivo de terceros de Siigo (también de documentos ya generados antes)
+        $nitT = $clase === 'venta' ? $d['nit_receptor'] : $d['nit_emisor'];
+        if ($nitT !== $cfg['nit_consumidor_final']) {
+            $previo = $tercerosDoc[$nitT] ?? null;
+            if (!$previo || $previo['fuente'] !== 'xml') {
+                $tx = ts_desde_documento($d, $clase === 'venta' ? 'receptor' : 'emisor');
+                if ($tx && (!$previo || $tx['fuente'] === 'xml')) {
+                    $tercerosDoc[$nitT] = $tx + ($previo ?? []);
+                }
+            }
+            if (isset($tercerosDoc[$nitT])) {
+                $tercerosDoc[$nitT][$clase === 'venta' ? 'es_cliente' : 'es_proveedor'] = 1;
+            }
         }
         if ($clase === 'venta' && $cfg['incluir_ventas'] !== '1') { $excluir($d, 'Ventas desactivadas en la configuración'); continue; }
         if ($clase === 'compra' && $cfg['incluir_compras'] !== '1') { $excluir($d, 'Compras desactivadas en la configuración'); continue; }
@@ -553,6 +568,8 @@ function motor_procesar(int $empresaId, array $docs, bool $guardar = false, stri
         $docsIncluidos += count($c['docs']);
     }
     usort($pendientes, fn($a, $b) => $b['total'] <=> $a['total']);
+    $estadosTerceros = ts_guardar($empresaId, $tercerosDoc);
+    $tercerosNuevos = count(array_filter($estadosTerceros, fn($e) => $e === 'pendiente'));
     $resumen = [
         'documentos_leidos' => count($docs),
         'documentos_incluidos' => $docsIncluidos,
@@ -565,6 +582,8 @@ function motor_procesar(int $empresaId, array $docs, bool $guardar = false, stri
         'excluidos_por_motivo' => $motivos,
         'pendientes' => count($pendientes),
         'cruce' => $cruce,
+        'terceros' => count($estadosTerceros),
+        'terceros_nuevos' => $tercerosNuevos,
     ];
 
     $loteId = null;
