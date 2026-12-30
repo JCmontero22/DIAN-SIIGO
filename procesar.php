@@ -8,12 +8,12 @@ $cuentas = array_map(fn($c) => ['codigo' => $c['codigo'], 'nombre' => $c['nombre
 layout_inicio('Procesar reporte', $empresa, 'procesar');
 ?>
 <h1 class="h4">Procesar reporte de la DIAN</h1>
-<p class="text-muted">Suba el Excel tal como se descarga del portal de facturación electrónica, o los XML / ZIP de las facturas (puede seleccionar varios a la vez). El sistema separa ventas y compras por el NIT de la empresa, arma los asientos y genera el archivo de importación de comprobantes contables de Siigo.</p>
+<p class="text-muted">Suba juntos el Excel de la DIAN y el ZIP con los XML de las facturas. El Excel sirve de lista completa del período y el XML aporta los datos exactos (vencimiento, IVA por tarifa, retenciones). También puede subir solo uno de los dos. El sistema separa ventas y compras por el NIT de la empresa, arma los asientos y genera el archivo de importación de comprobantes contables de Siigo.</p>
 
 <div id="zona" class="zona-archivo card card-body text-center mb-4">
   <i class="bi bi-file-earmark-spreadsheet display-6 text-primary"></i>
-  <p class="mb-1 mt-2 fw-semibold">Arrastre aquí el Excel de la DIAN o los XML / ZIP de las facturas</p>
-  <p class="small text-muted mb-0">Excel (.xls, .xlsx) o facturas electrónicas (.xml, .zip; varios a la vez). Los archivos se leen en su navegador; al servidor solo viajan los datos de los documentos.</p>
+  <p class="mb-1 mt-2 fw-semibold">Arrastre aquí el Excel de la DIAN y el ZIP de las facturas</p>
+  <p class="small text-muted mb-0">Seleccione varios archivos a la vez: Excel (.xls, .xlsx) y facturas electrónicas (.xml, .zip). Los archivos se leen en su navegador; al servidor solo viajan los datos de los documentos.</p>
   <input type="file" id="archivo" accept=".xls,.xlsx,.csv,.xml,.zip" multiple class="d-none">
 </div>
 

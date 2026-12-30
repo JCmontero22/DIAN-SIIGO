@@ -115,6 +115,8 @@ function motor_procesar(int $empresaId, array $docs, bool $guardar = false, stri
     $vistos = [];
     $ocurrencias = [];
     $difRet = [];
+    $cruce = [];
+    $listaCruce = [];
 
     $excluir = function (array $d, string $motivo) use (&$excluidos) {
         $excluidos[] = [
@@ -241,6 +243,16 @@ function motor_procesar(int $empresaId, array $docs, bool $guardar = false, stri
         if (isset($yaSubidos[$key])) { $excluir($d, 'Ya se generó en el lote #' . $yaSubidos[$key]); continue; }
         if (isset($vistos[$key])) { $excluir($d, 'Repetido dentro del archivo'); continue; }
         $vistos[$key] = true;
+        if (!empty($d['cruce'])) {
+            $cruce[$d['cruce']] = ($cruce[$d['cruce']] ?? 0) + 1;
+            $txtCruce = trim($d['prefijo'] . '-' . $d['folio'], '-') ?: substr($d['cufe'], 0, 12);
+            if ($d['cruce'] !== 'ambos') {
+                $listaCruce[$d['cruce']][] = $txtCruce;
+            }
+            if (isset($d['dif_excel'])) {
+                $listaCruce['dif'][] = "$txtCruce (XML " . number_format((float)$d['total'], 0, ',', '.') . ', Excel ' . number_format((float)$d['dif_excel'], 0, ',', '.') . ')';
+            }
+        }
 
         $signo = $cat === 'nc' ? -1 : 1;
         $iva = r2($d['iva']);
@@ -492,6 +504,18 @@ function motor_procesar(int $empresaId, array $docs, bool $guardar = false, stri
         $totCred += $cred;
     }
     unset($c);
+    $muestra = fn(array $l) => implode(', ', array_slice($l, 0, 8)) . (count($l) > 8 ? '…' : '');
+    if (!empty($listaCruce['sin_xml'])) {
+        $advertencias[] = count($listaCruce['sin_xml']) . ' documentos del Excel de la DIAN no tienen XML; se usaron los datos del Excel (vencimiento calculado, IVA estimado): '
+            . $muestra($listaCruce['sin_xml']) . '. Si consigue los XML, súbalos junto con el Excel.';
+    }
+    if (!empty($listaCruce['solo_xml'])) {
+        $advertencias[] = count($listaCruce['solo_xml']) . ' XML no aparecen en el Excel de la DIAN: ' . $muestra($listaCruce['solo_xml'])
+            . '. Verifique que el Excel sea del mismo período o que el documento esté validado por la DIAN.';
+    }
+    if (!empty($listaCruce['dif'])) {
+        $advertencias[] = count($listaCruce['dif']) . ' documentos tienen un total distinto en el XML y en el Excel (se usó el del XML): ' . $muestra($listaCruce['dif']) . '.';
+    }
     if ($difRet) {
         $advertencias[] = count($difRet) . ' compras tienen una retención en la fuente distinta a la que informa la factura: '
             . implode('; ', array_slice($difRet, 0, 5)) . (count($difRet) > 5 ? '…' : '') . '. Revise el régimen, el concepto o si el proveedor es autorretenedor.';
@@ -540,6 +564,7 @@ function motor_procesar(int $empresaId, array $docs, bool $guardar = false, stri
         'por_tipo' => array_values($porTipo),
         'excluidos_por_motivo' => $motivos,
         'pendientes' => count($pendientes),
+        'cruce' => $cruce,
     ];
 
     $loteId = null;

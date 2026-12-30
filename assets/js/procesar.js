@@ -31,17 +31,15 @@
     $('#resultado').addClass('d-none'); $zona.removeClass('d-none'); $input.val('');
   });
 
-  // Varios archivos: Excel de la DIAN, XML sueltos o ZIP (con XML y PDF, incluso ZIP dentro de ZIP)
+  // Cualquier combinación: Excel de la DIAN, XML sueltos o ZIP (con XML y PDF, incluso ZIP dentro de ZIP).
+  // Si vienen el Excel y los XML juntos, el Excel es la lista completa y el XML aporta los datos exactos.
   function leerArchivos(lista) {
     var files = Array.prototype.slice.call(lista);
-    var excel = files.filter(function (f) { return /\.(xlsx?|csv)$/i.test(f.name); });
-    if (excel.length && files.length === 1) return leerArchivo(excel[0]);
-    if (excel.length) { error('Suba el Excel de la DIAN solo, o los XML/ZIP de las facturas, pero no los dos a la vez.'); return; }
-    cargando('Leyendo ' + files.length + ' archivo(s) de facturas…');
+    cargando('Leyendo ' + files.length + ' archivo(s)…');
     $zona.addClass('d-none');
-    var docs = [], avisos = [], pendientes = [];
+    var xmls = [], excel = [], avisos = [], pendientes = [], nombresExcel = [], nXmlZip = 0;
     function xmlTexto(nombre, texto) {
-      try { docs.push(LectorXml.leer(texto, null, nombre)); }
+      try { xmls.push(LectorXml.leer(texto, null, nombre)); }
       catch (e) { avisos.push(nombre + ': ' + e.message); }
     }
     function abrirZip(nombre, datos) {
@@ -51,53 +49,81 @@
           if (entrada.dir) return;
           if (/\.xml$/i.test(ruta)) tareas.push(entrada.async('string').then(function (t) { xmlTexto(nombre + ' › ' + ruta, t); }));
           else if (/\.zip$/i.test(ruta)) tareas.push(entrada.async('uint8array').then(function (b) { return abrirZip(ruta, b); }));
+          else if (/\.(xlsx?|csv)$/i.test(ruta)) tareas.push(entrada.async('uint8array').then(function (b) { leerExcel(ruta, b); }));
         });
         return Promise.all(tareas);
       }).catch(function (e) { avisos.push(nombre + ': no se pudo abrir el ZIP (' + e.message + ')'); });
     }
-    files.forEach(function (f) {
-      if (/\.zip$/i.test(f.name)) pendientes.push(f.arrayBuffer().then(function (b) { return abrirZip(f.name, b); }));
-      else if (/\.xml$/i.test(f.name)) pendientes.push(f.text().then(function (t) { xmlTexto(f.name, t); }));
-      else avisos.push(f.name + ': se ignoró (solo XML, ZIP o el Excel de la DIAN)');
-    });
-    Promise.all(pendientes).then(function () {
-      // El mismo documento puede venir dos veces (XML suelto y dentro del ZIP)
-      var vistos = {}, unicos = [];
-      docs.forEach(function (d) { var k = d.cufe || (d.nit_emisor + d.prefijo + d.folio); if (!vistos[k]) { vistos[k] = 1; unicos.push(d); } });
-      if (!unicos.length) { $zona.removeClass('d-none'); return error('No se encontró ninguna factura electrónica. ' + avisos.join(' ')); }
-      estado.documentos = unicos.map(compactar);
-      estado.archivo = files.length === 1 ? files[0].name : files.length + ' archivos XML/ZIP';
-      estado.avisosLectura = avisos;
-      procesar();
-    });
-  }
-
-  function leerArchivo(file) {
-    cargando('Leyendo ' + file.name + '…');
-    $zona.addClass('d-none');
-    var lector = new FileReader();
-    lector.onload = function (ev) {
+    function leerExcel(nombre, datos) {
       try {
-        var wb = XLSX.read(new Uint8Array(ev.target.result), {type: 'array', cellDates: false});
+        var wb = XLSX.read(datos, {type: 'array', cellDates: false});
         var filas = [];
         wb.SheetNames.forEach(function (n) {
           filas = filas.concat(XLSX.utils.sheet_to_json(wb.Sheets[n], {header: 1, raw: true, defval: ''}));
         });
         var r = LectorDian.leer(filas);
-        if (!r.documentos.length) {
-          $zona.removeClass('d-none');
-          return error('No se encontraron documentos en el archivo. ' + r.avisos.join(' '));
-        }
-        estado.documentos = r.documentos.map(compactar);
-        estado.archivo = file.name;
-        estado.avisosLectura = r.avisos;
-        procesar();
-      } catch (e) {
-        $zona.removeClass('d-none');
-        error('No se pudo leer el archivo: ' + e.message);
-      }
-    };
-    lector.readAsArrayBuffer(file);
+        if (!r.documentos.length) { avisos.push(nombre + ': no se encontraron documentos. ' + r.avisos.join(' ')); return; }
+        excel = excel.concat(r.documentos);
+        avisos = avisos.concat(r.avisos);
+        nombresExcel.push(nombre);
+      } catch (e) { avisos.push(nombre + ': no se pudo leer (' + e.message + ')'); }
+    }
+    files.forEach(function (f) {
+      if (/\.zip$/i.test(f.name)) { nXmlZip++; pendientes.push(f.arrayBuffer().then(function (b) { return abrirZip(f.name, b); })); }
+      else if (/\.xml$/i.test(f.name)) { nXmlZip++; pendientes.push(f.text().then(function (t) { xmlTexto(f.name, t); })); }
+      else if (/\.(xlsx?|csv)$/i.test(f.name)) pendientes.push(f.arrayBuffer().then(function (b) { leerExcel(f.name, new Uint8Array(b)); }));
+      else avisos.push(f.name + ': se ignoró (solo el Excel de la DIAN, XML o ZIP)');
+    });
+    Promise.all(pendientes).then(function () {
+      var docs = cruzar(excel, xmls, avisos);
+      if (!docs.length) { $zona.removeClass('d-none'); return error('No se encontró ningún documento. ' + avisos.join(' ')); }
+      estado.documentos = docs.map(compactar);
+      var partes = nombresExcel.slice();
+      if (nXmlZip) partes.push(nXmlZip + ' archivo(s) XML/ZIP');
+      estado.archivo = files.length === 1 ? files[0].name : partes.join(' + ');
+      estado.avisosLectura = avisos;
+      procesar();
+    }).catch(function (e) { $zona.removeClass('d-none'); error('No se pudieron leer los archivos: ' + e.message); });
+  }
+
+  function claveCufe(d) { return (d.cufe || '').trim().toLowerCase(); }
+  function claveNumero(d) { return [d.nit_emisor, String(d.prefijo || '').toUpperCase(), String(d.folio || '').replace(/^0+/, '')].join('|'); }
+
+  // Une el Excel de la DIAN con los XML por CUFE (o por emisor + prefijo + número si falta el CUFE)
+  function cruzar(excel, xmls, avisos) {
+    // XML repetidos (suelto y dentro del ZIP, o dos veces en la descarga)
+    var vistos = {}, unicos = [];
+    xmls.forEach(function (d) { var k = claveCufe(d) || claveNumero(d); if (!vistos[k]) { vistos[k] = 1; unicos.push(d); } });
+    if (!excel.length) return unicos;
+    if (!unicos.length) return excel;
+    var porCufe = {}, porNumero = {}, porValor = {}, usados = {};
+    // Algunos reportes de la DIAN no traen CUFE ni número: se cruza por emisor, receptor, fecha y total
+    function claveValor(d) { return [d.nit_emisor, d.nit_receptor, d.fecha, Math.round(d.total || 0)].join('|'); }
+    unicos.forEach(function (d, i) {
+      if (claveCufe(d)) porCufe[claveCufe(d)] = i;
+      porNumero[claveNumero(d)] = i;
+      (porValor[claveValor(d)] = porValor[claveValor(d)] || []).push(i);
+    });
+    var salida = [], conXml = 0;
+    excel.forEach(function (e) {
+      var i = null;
+      if (claveCufe(e) && porCufe[claveCufe(e)] != null) i = porCufe[claveCufe(e)];
+      else if (e.folio && porNumero[claveNumero(e)] != null) i = porNumero[claveNumero(e)];
+      else if (!claveCufe(e)) (porValor[claveValor(e)] || []).some(function (j) { if (!usados[j]) { i = j; return true; } return false; });
+      if (i == null || usados[i]) { e.cruce = 'sin_xml'; salida.push(e); return; }
+      usados[i] = 1; conXml++;
+      var x = $.extend({}, unicos[i]);
+      // El Excel manda en lo que es de la DIAN: tipo de documento, estado y el CUFE con que se guardó antes
+      x.tipo = e.tipo || x.tipo;
+      if (e.estado) x.estado = e.estado;
+      if (e.cufe) x.cufe = e.cufe;
+      x.fila = e.fila;
+      if (Math.abs((x.total || 0) - (e.total || 0)) > 1) x.dif_excel = e.total;
+      x.cruce = 'ambos';
+      salida.push(x);
+    });
+    unicos.forEach(function (d, i) { if (!usados[i]) { d.cruce = 'solo_xml'; salida.push(d); } });
+    return salida;
   }
 
   // Envía solo los campos que usa el servidor
@@ -106,7 +132,8 @@
       fecha: d.fecha, nit_emisor: d.nit_emisor, nombre_emisor: d.nombre_emisor, nit_receptor: d.nit_receptor,
       nombre_receptor: d.nombre_receptor, iva: d.iva, otros_impuestos: d.otros_impuestos, subtotal: d.subtotal,
       no_gravado: d.no_gravado, total: d.total, estado: d.estado,
-      origen: d.origen, vencimiento: d.vencimiento, iva_detalle: d.iva_detalle, retenciones_xml: d.retenciones_xml};
+      origen: d.origen, vencimiento: d.vencimiento, iva_detalle: d.iva_detalle, retenciones_xml: d.retenciones_xml,
+      cruce: d.cruce, dif_excel: d.dif_excel};
   }
 
   function llamar(guardar) {
@@ -144,7 +171,8 @@
       return 'Tipo ' + t.tipo + ': ' + t.comprobantes + ' (' + t.desde + '–' + t.hasta + ')';
     }).join('<br>');
     $('#tarjetas').html(
-      tarjeta('Documentos leídos', s.documentos_leidos.toLocaleString('es-CO'), s.documentos_incluidos.toLocaleString('es-CO') + ' incluidos') +
+      tarjeta('Documentos leídos', s.documentos_leidos.toLocaleString('es-CO'), s.documentos_incluidos.toLocaleString('es-CO') + ' incluidos' +
+        (s.cruce && (s.cruce.ambos || s.cruce.sin_xml) ? '<br>' + (s.cruce.ambos || 0) + ' con XML · ' + (s.cruce.sin_xml || 0) + ' sin XML' : '')) +
       tarjeta('Comprobantes', s.comprobantes.toLocaleString('es-CO'), tipos) +
       tarjeta('Retenciones calculadas', pesos(s.retenciones), 'Débitos ' + pesos(s.total_debitos)) +
       tarjeta('Cuadre', cuadra ? '<span class="text-success"><i class="bi bi-check-circle"></i> Cuadra</span>' : '<span class="text-danger">No cuadra</span>',
