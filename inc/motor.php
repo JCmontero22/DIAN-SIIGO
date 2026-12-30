@@ -114,6 +114,7 @@ function motor_procesar(int $empresaId, array $docs, bool $guardar = false, stri
     $grupos = [];
     $vistos = [];
     $ocurrencias = [];
+    $difRet = [];
 
     $excluir = function (array $d, string $motivo) use (&$excluidos) {
         $excluidos[] = [
@@ -155,15 +156,55 @@ function motor_procesar(int $empresaId, array $docs, bool $guardar = false, stri
         ], $extra);
     };
 
-    $datosVencimiento = function (string $cuenta, array $d, ?string $prefijo = null, ?string $numero = null) use ($cfg) {
+    $datosVencimiento = function (string $cuenta, array $d, ?string $prefijo = null, ?string $numero = null, bool $agrupado = false) use ($cfg) {
         if (!motor_empieza($cuenta, $cfg['prefijos_vencimiento'])) {
             return [];
         }
-        $pref = substr(preg_replace('/[^A-Za-z0-9.\-]/', '', $prefijo ?? $d['prefijo']), 0, 6);
-        $num = preg_replace('/\D/', '', $numero ?? $d['folio']);
-        $venc = date('Y-m-d', strtotime($d['fecha'] . ' +' . (int)$cfg['dias_credito'] . ' days'));
+        // Un comprobante agrupado no tiene una sola factura: su documento de cartera es el propio comprobante
+        $modo = $agrupado ? 'comprobante' : ($cfg['modo_prefijo'] ?? 'dian');
+        if ($modo === 'comprobante') {
+            // El documento de cartera es el mismo comprobante: CC-<tipo> y su consecutivo (se completan al numerar)
+            $pref = '@CC';
+            $num = '@';
+        } else {
+            $base = $modo === 'fijo' ? $cfg['prefijo_fijo'] : ($prefijo ?? $d['prefijo']);
+            $pref = substr(preg_replace('/[^A-Za-z0-9.\-]/', '', (string)$base), 0, 6);
+            $num = preg_replace('/\D/', '', $numero ?? $d['folio']);
+        }
+        $venc = !empty($d['vencimiento']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $d['vencimiento']) && $d['vencimiento'] >= $d['fecha']
+            ? $d['vencimiento']
+            : date('Y-m-d', strtotime($d['fecha'] . ' +' . (int)$cfg['dias_credito'] . ' days'));
         return ['prefijo' => $pref, 'doc_consecutivo' => $num, 'cuota' => '1', 'vencimiento' => $venc];
     };
+
+    // Código de impuesto y base del IVA: tarifa 5 % si la proporción lo indica, si no 19 %
+    $ivaExtra = function (float $iva, float $baseSinIva, string $clase) use ($cfg) {
+        $cod19 = $cfg['cod_imp_iva_' . $clase] ?? '';
+        $cod5 = $cfg['cod_imp_iva_' . $clase . '_5'] ?? '';
+        $es5 = $baseSinIva > 0 && abs($iva / $baseSinIva - 0.05) < 0.006;
+        $cod = $es5 && $cod5 !== '' ? $cod5 : $cod19;
+        return $cod === '' ? [] : ['cod_impuesto' => $cod, 'base' => r2($iva / ($es5 ? 0.05 : 0.19))];
+    };
+    // Líneas de IVA: una por tarifa si el XML trae el detalle; si no, una sola con la tarifa estimada
+    $lineasIva = function (string $cuenta, array $d, float $iva, float $baseSinIva, string $clase, int $signo, bool $debito, string $ter, string $desc) use ($cfg, $linea, $ivaExtra) {
+        $det = array_values(array_filter($d['iva_detalle'] ?? [], fn($x) => abs((float)$x['valor']) > 0.004));
+        if (!$det) {
+            return [$linea($cuenta, $signo * $iva, $debito, $ter, $desc, $ivaExtra($iva, $baseSinIva, $clase))];
+        }
+        $out = [];
+        $acum = 0;
+        foreach ($det as $i => $x) {
+            $valor = $i === count($det) - 1 ? r2($iva - $acum) : r2((float)$x['valor']);
+            $acum += $valor;
+            $tarifa = (float)$x['tarifa'];
+            $cod = abs($tarifa - 5) < 0.01 && ($cfg['cod_imp_iva_' . $clase . '_5'] ?? '') !== '' ? $cfg['cod_imp_iva_' . $clase . '_5'] : ($cfg['cod_imp_iva_' . $clase] ?? '');
+            $ex = $cod !== '' ? ['cod_impuesto' => $cod, 'base' => r2((float)$x['base'])] : [];
+            $out[] = $linea($cuenta, $signo * $valor, $debito, $ter, $desc . (count($det) > 1 ? ' IVA ' . (0 + $tarifa) . '%' : ''), $ex);
+        }
+        return $out;
+    };
+    $tarifaIva = fn(float $iva, float $baseSinIva) => $baseSinIva > 0 && abs($iva / $baseSinIva - 0.05) < 0.006 ? 5 : 19;
+    $extraConsumo = fn(float $base) => ($cfg['cod_imp_consumo_ventas'] ?? '') !== '' ? ['cod_impuesto' => $cfg['cod_imp_consumo_ventas'], 'base' => r2($base)] : [];
 
     foreach ($docs as $d) {
         $d += ['cufe' => '', 'folio' => '', 'prefijo' => '', 'forma_pago' => '', 'estado' => '', 'otros_impuestos' => 0,
@@ -217,6 +258,9 @@ function motor_procesar(int $empresaId, array $docs, bool $guardar = false, stri
             }
             $contra = $cuentaContra($d['forma_pago'], 'venta');
             if ($cf) {
+                if (($cfg['cuenta_ventas_cf'] ?? '') !== '') {
+                    $contra = $cfg['cuenta_ventas_cf'];
+                }
                 $periodo = $cfg['agrupar_cf'] === 'dia' ? $d['fecha'] : substr($d['fecha'], 0, 7);
                 $g = &$grupos[$periodo];
                 if (!$g) {
@@ -225,6 +269,15 @@ function motor_procesar(int $empresaId, array $docs, bool $guardar = false, stri
                 $g['fecha'] = max($g['fecha'], $d['fecha']);
                 $g['ingreso'] += $ingreso;
                 $g['iva'] += $iva;
+                if (!empty($d['iva_detalle'])) {
+                    foreach ($d['iva_detalle'] as $x) {
+                        $tf = abs((float)$x['tarifa'] - 5) < 0.01 ? 5 : 19;
+                        $g['iva_t'][$tf] = ($g['iva_t'][$tf] ?? 0) + (float)$x['valor'];
+                    }
+                } else {
+                    $tf = $tarifaIva($iva, $ingreso);
+                    $g['iva_t'][$tf] = ($g['iva_t'][$tf] ?? 0) + $iva;
+                }
                 $g['otros'] += $otros;
                 $g['contra'][$contra] = ($g['contra'][$contra] ?? 0) + $total;
                 $g['docs'][] = $key;
@@ -238,13 +291,29 @@ function motor_procesar(int $empresaId, array $docs, bool $guardar = false, stri
             $lin = [];
             $lin[] = $linea($cfg['cuenta_ingresos'], $signo * $ingreso, false, $ter, $desc);
             if ($iva != 0) {
-                $ex = $cfg['cod_imp_iva_generado'] ? ['cod_impuesto' => $cfg['cod_imp_iva_generado'], 'base' => r2($d['subtotal'])] : [];
-                $lin[] = $linea($cfg['cuenta_iva_generado'], $signo * $iva, false, $ter, $desc, $ex);
+                $lin = array_merge($lin, $lineasIva($cfg['cuenta_iva_generado'], $d, $iva, $ingreso, 'generado', $signo, false, $ter, $desc));
             }
             if ($otros != 0) {
-                $lin[] = $linea($cfg['cuenta_imp_consumo_ventas'], $signo * $otros, false, $ter, $desc);
+                $lin[] = $linea($cfg['cuenta_imp_consumo_ventas'], $signo * $otros, false, $ter, $desc, $extraConsumo($ingreso));
             }
-            $lin[] = $linea($contra, $signo * $total, true, $ter, $desc, $datosVencimiento($contra, $d));
+            $retVenta = 0;
+            if (($cfg['registrar_ret_ventas'] ?? '0') === '1' && $cat !== 'nc') {
+                $mapa = ['06' => 'cuenta_ret_favor_renta', '05' => 'cuenta_ret_favor_iva', '07' => 'cuenta_ret_favor_ica'];
+                foreach ($d['retenciones_xml'] ?? [] as $rx) {
+                    $clave = $mapa[$rx['codigo']] ?? null;
+                    $cta = $clave ? ($cfg[$clave] ?? '') : '';
+                    if ($cta === '' || (float)$rx['valor'] <= 0) {
+                        if ((float)$rx['valor'] > 0) {
+                            $advertencias['retv' . $rx['codigo']] = "Hay retenciones en ventas ({$rx['nombre']}) sin cuenta configurada; no se registraron.";
+                        }
+                        continue;
+                    }
+                    $v = r2((float)$rx['valor']);
+                    $retVenta += $v;
+                    $lin[] = $linea($cta, $v, true, $ter, "Retención {$rx['nombre']} $docTxt", ['base' => r2((float)$rx['base'])]);
+                }
+            }
+            $lin[] = $linea($contra, $signo * $total - $retVenta, true, $ter, $desc, $datosVencimiento($contra, $d));
             $comprobantes[] = ['clase' => 'venta', 'tipo' => (int)$cfg['tipo_ventas'], 'fecha' => $d['fecha'],
                 'tercero' => $ter, 'nombre' => $d['nombre_receptor'], 'descripcion' => $desc, 'docs' => [$key],
                 'cufe' => $d['cufe'], 'lineas' => $lin];
@@ -298,8 +367,7 @@ function motor_procesar(int $empresaId, array $docs, bool $guardar = false, stri
         $lin = [];
         $lin[] = $linea($cuentaGasto, $signo * $costo, true, $nit, $desc, motor_empieza($cuentaGasto, '4,5,6,7') ? $extraCentro : []);
         if ($responsable && $iva != 0) {
-            $ex = $cfg['cod_imp_iva_descontable'] ? ['cod_impuesto' => $cfg['cod_imp_iva_descontable'], 'base' => r2($d['subtotal'] ?: $iva / 0.19)] : [];
-            $lin[] = $linea($cfg['cuenta_iva_descontable'], $signo * $iva, true, $nit, $desc, $ex);
+            $lin = array_merge($lin, $lineasIva($cfg['cuenta_iva_descontable'], $d, $iva, $baseRet, 'descontable', $signo, true, $nit, $desc));
         }
         if ($ret > 0) {
             $ex = $codRet ? ['cod_impuesto' => $codRet, 'base' => $baseRet] : ['base' => $baseRet];
@@ -314,9 +382,21 @@ function motor_procesar(int $empresaId, array $docs, bool $guardar = false, stri
         }
         $lin[] = $linea($contra, r2($sumDeb - $sumCred), false, $nit, $desc, $datosVencimiento($contra, $d));
         $tipo = motor_empieza($cuentaGasto, $cfg['prefijos_costo']) ? (int)$cfg['tipo_costos'] : (int)$cfg['tipo_gastos'];
+        $retXml = null;
+        if (($d['origen'] ?? '') === 'xml') {
+            $retXml = 0.0;
+            foreach ($d['retenciones_xml'] ?? [] as $rx) {
+                if ($rx['codigo'] === '06') {
+                    $retXml += (float)$rx['valor'];
+                }
+            }
+            if (abs($retXml - $ret) > 1 && $cat !== 'nc') {
+                $difRet[] = "$docTxt ({$d['nombre_emisor']}): calculada " . number_format($ret, 0, ',', '.') . ', en la factura ' . number_format($retXml, 0, ',', '.');
+            }
+        }
         $comprobantes[] = ['clase' => 'compra', 'tipo' => $tipo, 'fecha' => $d['fecha'], 'tercero' => $nit,
             'nombre' => $d['nombre_emisor'], 'descripcion' => $desc, 'docs' => [$key], 'cufe' => $d['cufe'],
-            'retencion' => $ret, 'lineas' => $lin];
+            'retencion' => $ret, 'ret_xml' => $retXml, 'lineas' => $lin];
     }
 
     // Comprobantes agrupados de Consumidor Final
@@ -326,12 +406,15 @@ function motor_procesar(int $empresaId, array $docs, bool $guardar = false, stri
         $ter = $cfg['nit_consumidor_final'];
         $lin = [];
         $lin[] = $linea($cfg['cuenta_ingresos'], $g['ingreso'], false, $ter, $desc);
-        if (abs($g['iva']) > 0.004) {
-            $ex = $cfg['cod_imp_iva_generado'] ? ['cod_impuesto' => $cfg['cod_imp_iva_generado'], 'base' => r2($g['base_iva'])] : [];
-            $lin[] = $linea($cfg['cuenta_iva_generado'], $g['iva'], false, $ter, $desc, $ex);
+        foreach ($g['iva_t'] ?? [] as $tf => $valorIva) {
+            if (abs($valorIva) > 0.004) {
+                $cod = $tf === 5 && ($cfg['cod_imp_iva_generado_5'] ?? '') !== '' ? $cfg['cod_imp_iva_generado_5'] : $cfg['cod_imp_iva_generado'];
+                $ex = $cod !== '' ? ['cod_impuesto' => $cod, 'base' => r2($valorIva / ($tf / 100))] : [];
+                $lin[] = $linea($cfg['cuenta_iva_generado'], $valorIva, false, $ter, $desc . ($tf === 5 ? ' IVA 5%' : ''), $ex);
+            }
         }
         if (abs($g['otros']) > 0.004) {
-            $lin[] = $linea($cfg['cuenta_imp_consumo_ventas'], $g['otros'], false, $ter, $desc);
+            $lin[] = $linea($cfg['cuenta_imp_consumo_ventas'], $g['otros'], false, $ter, $desc, $extraConsumo($g['ingreso']));
         }
         $cred = 0;
         foreach ($lin as $l) {
@@ -344,7 +427,7 @@ function motor_procesar(int $empresaId, array $docs, bool $guardar = false, stri
             $valor = $i === count($cuentasContra) - 1 ? r2($cred - $acum) : r2($g['contra'][$cta]);
             $acum += $valor;
             $numero = str_replace('-', '', $periodo);
-            $lin[] = $linea($cta, $valor, true, $ter, $desc, $datosVencimiento($cta, ['fecha' => $g['fecha'], 'prefijo' => 'CF', 'folio' => $numero]));
+            $lin[] = $linea($cta, $valor, true, $ter, $desc, $datosVencimiento($cta, ['fecha' => $g['fecha'], 'prefijo' => '', 'folio' => ''], null, null, true));
         }
         $comprobantes[] = ['clase' => 'venta', 'tipo' => (int)$cfg['tipo_ventas'], 'fecha' => $g['fecha'], 'tercero' => $ter,
             'nombre' => 'Consumidor Final', 'descripcion' => $desc, 'docs' => $g['docs'], 'cufe' => '', 'lineas' => $lin];
@@ -384,6 +467,10 @@ function motor_procesar(int $empresaId, array $docs, bool $guardar = false, stri
         $deb = 0;
         $cred = 0;
         foreach ($c['lineas'] as $l) {
+            if ($l['prefijo'] === '@CC') {
+                $l['prefijo'] = 'CC-' . $c['tipo'];
+                $l['doc_consecutivo'] = (string)$c['consecutivo'];
+            }
             $deb += $l['debito'];
             $cred += $l['credito'];
             $cuentasUsadas[$l['cuenta']] = true;
@@ -405,6 +492,10 @@ function motor_procesar(int $empresaId, array $docs, bool $guardar = false, stri
         $totCred += $cred;
     }
     unset($c);
+    if ($difRet) {
+        $advertencias[] = count($difRet) . ' compras tienen una retención en la fuente distinta a la que informa la factura: '
+            . implode('; ', array_slice($difRet, 0, 5)) . (count($difRet) > 5 ? '…' : '') . '. Revise el régimen, el concepto o si el proveedor es autorretenedor.';
+    }
     if ($descuadres) {
         $advertencias[] = "$descuadres comprobantes no cuadran. Revise antes de subir a Siigo.";
     }
@@ -475,7 +566,7 @@ function motor_procesar(int $empresaId, array $docs, bool $guardar = false, stri
     $vista = array_map(fn($c) => [
         'tipo' => $c['tipo'], 'consecutivo' => $c['consecutivo'], 'fecha' => $c['fecha'], 'clase' => $c['clase'],
         'tercero' => $c['tercero'], 'nombre' => $c['nombre'], 'descripcion' => $c['descripcion'],
-        'debitos' => $c['debitos'], 'creditos' => $c['creditos'], 'retencion' => $c['retencion'] ?? 0,
+        'debitos' => $c['debitos'], 'creditos' => $c['creditos'], 'retencion' => $c['retencion'] ?? 0, 'ret_xml' => $c['ret_xml'] ?? null,
         'lineas' => array_map(fn($l) => [$l['cuenta'], $l['debito'], $l['credito']], $c['lineas']),
     ], $comprobantes);
 

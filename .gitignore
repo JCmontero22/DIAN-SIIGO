@@ -1,0 +1,5 @@
+# Datos de conexión a la base de datos: nunca al repositorio
+config.php
+# Base SQLite y archivos temporales
+datos/*
+!datos/.htaccess

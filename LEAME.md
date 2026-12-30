@@ -22,7 +22,7 @@ Recomendaciones:
 1. **Empresas**: cree la empresa con su NIT, sin dígito de verificación.
 2. **Configuración**: revise las cuentas, los tipos de comprobante y los consecutivos iniciales. Los valores iniciales son los que definió el contador.
 3. **Cuentas**: pegue el plan de cuentas exportado de Siigo (código y nombre). Así el sistema avisa si una cuenta no existe.
-4. **Procesar reporte**: suba el Excel de la DIAN tal como se descarga.
+4. **Procesar reporte**: suba el Excel de la DIAN tal como se descarga, o los XML / ZIP de las facturas electrónicas (varios a la vez; los ZIP que envían los proveedores con XML y PDF sirven tal cual). Con XML el sistema usa el prefijo, número y vencimiento reales, separa el IVA por tarifa y compara la retención calculada con la que informa la factura.
    - Los proveedores nuevos aparecen como pendientes. Asigne su cuenta, régimen, si es declarante y el concepto de retención, y guarde. El sistema los recuerda para los meses siguientes.
    - Revise la vista previa (comprobantes, excluidos, advertencias) y pulse **Generar archivo para Siigo**.
 5. Suba el Excel descargado en Siigo Nube, en la opción de importación de comprobantes contables.
@@ -75,4 +75,6 @@ Recomendaciones:
 - Las cuentas de retención que dio el contador (236540, 236525 y 236530) tienen 6 dígitos. Siigo exige la cuenta auxiliar; corríjalas en Configuración.
 - Siigo rechaza el cargue si un tercero no existe. Los clientes y proveedores deben estar creados en Siigo antes de subir el archivo.
 - Si Siigo exige "Código impuesto" en las cuentas de IVA o de retención, escríbalo en Configuración. Esas líneas llevarán además la base gravable.
-- No se calculan ReteIVA ni ReteICA. Son las siguientes mejoras naturales del sistema.
+- Con XML, las retenciones que le practican a la empresa en sus ventas se pueden registrar en la venta (Configuración → Retenciones, desactivado por defecto).
+- Régimen "autorretenedor" en Proveedores: no se le practica retención en la fuente.
+- No se calculan ReteIVA ni ReteICA en compras. Son las siguientes mejoras naturales del sistema.

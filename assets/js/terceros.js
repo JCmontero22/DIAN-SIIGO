@@ -31,7 +31,7 @@
         '<td><div class="fw-semibold small">' + esc(f.nombre) + '</div><div class="text-muted small">NIT ' + esc(f.nit) + '</div></td>' +
         (op.conTotales ? '<td class="text-end">' + (f.documentos || 0) + '</td><td class="text-end text-nowrap">' + pesos(f.total) + '</td>' : '') +
         '<td><select class="form-select form-select-sm t-cuenta">' + opcCuentas + '</select></td>' +
-        '<td><select class="form-select form-select-sm t-regimen"><option value="ordinario">Ordinario</option><option value="simple">Simple</option></select></td>' +
+        '<td><select class="form-select form-select-sm t-regimen"><option value="ordinario">Ordinario</option><option value="simple">Simple</option><option value="autorretenedor">Autorretenedor</option></select></td>' +
         '<td><select class="form-select form-select-sm t-declarante"><option value="1">Sí</option><option value="0">No</option></select></td>' +
         '<td><select class="form-select form-select-sm t-concepto">' + Object.keys(CONCEPTOS).map(function (k) {
           return '<option value="' + k + '">' + CONCEPTOS[k] + '</option>'; }).join('') + '</select></td>' +
@@ -49,11 +49,11 @@
       $tr.find('.t-regimen').val(f.regimen || 'ordinario');
       $tr.find('.t-declarante').val(String(f.declarante == null ? 1 : f.declarante));
       $tr.find('.t-concepto').val(f.concepto_ret || sugerirConcepto(f.cuenta));
-      if ((f.regimen || 'ordinario') === 'simple') $tr.find('.t-concepto').val('ninguno').prop('disabled', true);
+      if ((f.regimen || 'ordinario') !== 'ordinario') $tr.find('.t-concepto').val('ninguno').prop('disabled', true);
     });
     $cont.off('.terceros')
       .on('change.terceros', '.t-regimen', function () {
-        var simple = this.value === 'simple';
+        var simple = this.value !== 'ordinario';
         var $tr = $(this).closest('tr');
         $tr.find('.t-concepto').prop('disabled', simple).val(simple ? 'ninguno' : sugerirConcepto($tr.find('.t-cuenta').val()));
       })
