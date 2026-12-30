@@ -89,6 +89,10 @@ function config_definicion(): array
             'forma_pago_defecto' => ['tipo' => 'lista', 'def' => '1', 'label' => 'Forma de pago si el reporte no la trae',
                 'opciones' => ['1' => 'Contado', '2' => 'Crédito']],
         ],
+        'Terceros para Siigo' => [
+            'terceros_codigo_pais' => ['tipo' => 'texto', 'def' => 'COL', 'label' => 'Código de Colombia en la plantilla de terceros',
+                'ayuda' => 'Como aparece en Siigo, en Reportes → Clientes / proveedores → Países-Departamentos-Ciudades.'],
+        ],
     ];
 }
 

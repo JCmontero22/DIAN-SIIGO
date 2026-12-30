@@ -47,6 +47,7 @@ function layout_inicio(string $titulo, ?array $empresa = null, string $activo = 
       <?php
       $tabs = ['procesar' => ['procesar.php', 'bi-file-earmark-arrow-up', 'Procesar reporte'],
                'terceros' => ['terceros.php', 'bi-people', 'Proveedores'],
+               'terceros_siigo' => ['terceros_siigo.php', 'bi-person-vcard', 'Terceros Siigo'],
                'config' => ['empresa_config.php', 'bi-sliders', 'Configuración'],
                'cuentas' => ['cuentas.php', 'bi-list-ol', 'Cuentas'],
                'lotes' => ['lotes.php', 'bi-clock-history', 'Historial']];

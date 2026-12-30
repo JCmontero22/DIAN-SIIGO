@@ -133,7 +133,7 @@
       nombre_receptor: d.nombre_receptor, iva: d.iva, otros_impuestos: d.otros_impuestos, subtotal: d.subtotal,
       no_gravado: d.no_gravado, total: d.total, estado: d.estado,
       origen: d.origen, vencimiento: d.vencimiento, iva_detalle: d.iva_detalle, retenciones_xml: d.retenciones_xml,
-      cruce: d.cruce, dif_excel: d.dif_excel};
+      cruce: d.cruce, dif_excel: d.dif_excel, emisor_datos: d.emisor_datos, receptor_datos: d.receptor_datos};
   }
 
   function llamar(guardar) {
@@ -181,6 +181,11 @@
     var adv = (estado.avisosLectura || []).concat(r.advertencias || []);
     $('#advertencias').html(adv.length ? '<div class="alert alert-warning small"><strong>Revise:</strong><ul class="mb-0">' +
       adv.map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('') + '</ul></div>' : '');
+    if (s.terceros_nuevos) {
+      $('#advertencias').prepend('<div class="alert alert-info small d-flex flex-wrap align-items-center gap-2"><div class="me-auto"><i class="bi bi-person-vcard me-1"></i>' +
+        '<strong>' + s.terceros_nuevos + ' terceros</strong> de estos documentos no se han creado en Siigo. Créelos antes de subir los comprobantes, o Siigo los rechazará.</div>' +
+        '<a class="btn btn-sm btn-primary" href="' + APP.base + '/terceros_siigo.php?empresa=' + E.empresa + '"><i class="bi bi-download me-1"></i>Ir a Terceros Siigo</a></div>');
+    }
 
     // Pendientes
     if (r.pendientes.length) {
