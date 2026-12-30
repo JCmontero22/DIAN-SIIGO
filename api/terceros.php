@@ -23,7 +23,7 @@ foreach ($in['terceros'] ?? [] as $t) {
         continue;
     }
     $cuenta = preg_replace('/\D/', '', (string)($t['cuenta'] ?? ''));
-    $regimen = ($t['regimen'] ?? '') === 'simple' ? 'simple' : 'ordinario';
+    $regimen = in_array($t['regimen'] ?? '', ['simple', 'autorretenedor'], true) ? $t['regimen'] : 'ordinario';
     $declarante = (int)($t['declarante'] ?? 1) === 0 ? 0 : 1;
     $concepto = array_key_exists($t['concepto_ret'] ?? '', $conceptos) ? $t['concepto_ret'] : 'ninguno';
     $centro = trim((string)($t['centro_costo'] ?? ''));

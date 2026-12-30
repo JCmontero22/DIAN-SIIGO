@@ -23,7 +23,7 @@ layout_inicio('Proveedores', $empresa, 'terceros');
   <button id="guardar" class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Guardar cambios</button>
 </div>
 <div class="alert alert-light border small">
-  <i class="bi bi-info-circle me-1"></i>A los proveedores del <strong>régimen simple</strong> no se les practica retención en la fuente (artículo 911 del Estatuto Tributario).
+  <i class="bi bi-info-circle me-1"></i>A los proveedores del <strong>régimen simple</strong> no se les practica retención en la fuente (artículo 911 del Estatuto Tributario), ni a los <strong>autorretenedores</strong> de renta.
   La tarifa cambia si el proveedor <strong>no es declarante</strong> de renta. Las bases y tarifas se ajustan en <a href="<?= h(url('parametros.php')) ?>">Parámetros DIAN</a>.
 </div>
 <div class="card shadow-sm"><div id="tabla"></div></div>

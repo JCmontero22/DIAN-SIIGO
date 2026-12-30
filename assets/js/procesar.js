@@ -23,13 +23,54 @@
   $zona.on('dragleave drop', function () { $zona.removeClass('activa'); });
   $zona.on('drop', function (e) {
     e.preventDefault();
-    var f = e.originalEvent.dataTransfer.files[0];
-    if (f) leerArchivo(f);
+    var fs = e.originalEvent.dataTransfer.files;
+    if (fs.length) leerArchivos(fs);
   });
-  $input.on('change', function () { if (this.files[0]) leerArchivo(this.files[0]); });
+  $input.on('change', function () { if (this.files.length) leerArchivos(this.files); });
   $('#otro').on('click', function () {
     $('#resultado').addClass('d-none'); $zona.removeClass('d-none'); $input.val('');
   });
+
+  // Varios archivos: Excel de la DIAN, XML sueltos o ZIP (con XML y PDF, incluso ZIP dentro de ZIP)
+  function leerArchivos(lista) {
+    var files = Array.prototype.slice.call(lista);
+    var excel = files.filter(function (f) { return /\.(xlsx?|csv)$/i.test(f.name); });
+    if (excel.length && files.length === 1) return leerArchivo(excel[0]);
+    if (excel.length) { error('Suba el Excel de la DIAN solo, o los XML/ZIP de las facturas, pero no los dos a la vez.'); return; }
+    cargando('Leyendo ' + files.length + ' archivo(s) de facturas…');
+    $zona.addClass('d-none');
+    var docs = [], avisos = [], pendientes = [];
+    function xmlTexto(nombre, texto) {
+      try { docs.push(LectorXml.leer(texto, null, nombre)); }
+      catch (e) { avisos.push(nombre + ': ' + e.message); }
+    }
+    function abrirZip(nombre, datos) {
+      return JSZip.loadAsync(datos).then(function (zip) {
+        var tareas = [];
+        zip.forEach(function (ruta, entrada) {
+          if (entrada.dir) return;
+          if (/\.xml$/i.test(ruta)) tareas.push(entrada.async('string').then(function (t) { xmlTexto(nombre + ' › ' + ruta, t); }));
+          else if (/\.zip$/i.test(ruta)) tareas.push(entrada.async('uint8array').then(function (b) { return abrirZip(ruta, b); }));
+        });
+        return Promise.all(tareas);
+      }).catch(function (e) { avisos.push(nombre + ': no se pudo abrir el ZIP (' + e.message + ')'); });
+    }
+    files.forEach(function (f) {
+      if (/\.zip$/i.test(f.name)) pendientes.push(f.arrayBuffer().then(function (b) { return abrirZip(f.name, b); }));
+      else if (/\.xml$/i.test(f.name)) pendientes.push(f.text().then(function (t) { xmlTexto(f.name, t); }));
+      else avisos.push(f.name + ': se ignoró (solo XML, ZIP o el Excel de la DIAN)');
+    });
+    Promise.all(pendientes).then(function () {
+      // El mismo documento puede venir dos veces (XML suelto y dentro del ZIP)
+      var vistos = {}, unicos = [];
+      docs.forEach(function (d) { var k = d.cufe || (d.nit_emisor + d.prefijo + d.folio); if (!vistos[k]) { vistos[k] = 1; unicos.push(d); } });
+      if (!unicos.length) { $zona.removeClass('d-none'); return error('No se encontró ninguna factura electrónica. ' + avisos.join(' ')); }
+      estado.documentos = unicos.map(compactar);
+      estado.archivo = files.length === 1 ? files[0].name : files.length + ' archivos XML/ZIP';
+      estado.avisosLectura = avisos;
+      procesar();
+    });
+  }
 
   function leerArchivo(file) {
     cargando('Leyendo ' + file.name + '…');
@@ -64,7 +105,8 @@
     return {fila: d.fila, tipo: d.tipo, cufe: d.cufe, folio: d.folio, prefijo: d.prefijo, forma_pago: d.forma_pago,
       fecha: d.fecha, nit_emisor: d.nit_emisor, nombre_emisor: d.nombre_emisor, nit_receptor: d.nit_receptor,
       nombre_receptor: d.nombre_receptor, iva: d.iva, otros_impuestos: d.otros_impuestos, subtotal: d.subtotal,
-      no_gravado: d.no_gravado, total: d.total, estado: d.estado};
+      no_gravado: d.no_gravado, total: d.total, estado: d.estado,
+      origen: d.origen, vencimiento: d.vencimiento, iva_detalle: d.iva_detalle, retenciones_xml: d.retenciones_xml};
   }
 
   function llamar(guardar) {
@@ -144,7 +186,8 @@
         '<td>' + c.consecutivo + '</td><td class="text-nowrap">' + c.fecha + '</td>' +
         '<td><div class="small fw-semibold">' + esc(c.nombre) + '</div><div class="small text-muted">' + esc(c.tercero) + '</div></td>' +
         '<td class="small">' + esc(c.descripcion) + '</td>' +
-        '<td class="text-end">' + (c.retencion ? pesos(c.retencion) : '') + '</td>' +
+        '<td class="text-end">' + (c.retencion ? pesos(c.retencion) : '') +
+          (c.ret_xml != null && Math.abs(c.ret_xml - c.retencion) > 1 ? '<div class="small text-warning-emphasis" title="Retención informada en la factura">XML: ' + pesos(c.ret_xml) + '</div>' : '') + '</td>' +
         '<td class="text-end">' + num(c.debitos) + '</td><td class="text-end ' + (ok ? '' : 'text-danger fw-bold') + '">' + num(c.creditos) + '</td></tr>';
     });
     html += '</tbody></table></div>';
@@ -202,12 +245,20 @@
     cargando('Generando archivo…');
     llamar(true).done(function (res) {
       cargando(false);
-      descargarExcel(res.columnas, res.filas, 'Siigo_' + E.nombre.replace(/[^A-Za-z0-9]+/g, '_').slice(0, 30) + '_lote' + res.lote_id + '.xlsx');
-      $('#modal-ok-cuerpo').html('<p>Se generó el <strong>lote #' + res.lote_id + '</strong> con ' + res.resumen.comprobantes +
-        ' comprobantes (' + res.resumen.filas + ' filas). El archivo se descargó en su equipo.</p>' +
-        '<p class="small text-muted mb-0">En Siigo Nube súbalo en la opción de importación de comprobantes contables. ' +
-        'Los documentos de este lote no se volverán a incluir si procesa otra vez el mismo reporte. Si Siigo rechaza el archivo, anule el lote en el historial, corrija y vuelva a generar.</p>');
-      new bootstrap.Modal('#modal-ok').show();
+      var base = 'Siigo_' + E.nombre.replace(/[^A-Za-z0-9]+/g, '_').slice(0, 30) + '_lote' + res.lote_id;
+      SiigoExcel.descargar(res.columnas, res.filas, base, E.max_filas).then(function (partes) {
+        var detalle = partes.length > 1
+          ? '<p>Como Siigo recibe máximo ' + E.max_filas + ' filas por archivo, se descargó <strong>' + base + '.zip</strong> con ' + partes.length +
+            ' archivos. Súbalos a Siigo uno por uno, en orden:</p><ul class="small">' + partes.map(function (p) {
+              return '<li>' + p.nombre + ': ' + p.comprobantes + ' comprobantes, ' + p.filas + ' filas</li>'; }).join('') +
+            '</ul><p class="small text-muted">Ningún comprobante queda partido entre dos archivos.</p>'
+          : '<p>El archivo se descargó en su equipo.</p>';
+        $('#modal-ok-cuerpo').html('<p>Se generó el <strong>lote #' + res.lote_id + '</strong> con ' + res.resumen.comprobantes +
+          ' comprobantes (' + res.resumen.filas + ' filas).</p>' + detalle +
+          '<p class="small text-muted mb-0">En Siigo Nube súbalo en la opción de importación de comprobantes contables. ' +
+          'Los documentos de este lote no se volverán a incluir si procesa otra vez el mismo reporte. Si Siigo rechaza un archivo, puede liberar los comprobantes rechazados desde el historial, corregir y volver a generar.</p>');
+        new bootstrap.Modal('#modal-ok').show();
+      });
       estado.resultado = res;
       procesar();
       btn.prop('disabled', false);
@@ -217,11 +268,4 @@
     });
   });
 
-  window.descargarExcel = function (columnas, filas, nombre) {
-    var ws = XLSX.utils.aoa_to_sheet([columnas].concat(filas));
-    ws['!cols'] = columnas.map(function (c, i) { return {wch: [3, 4, 5, 6, 19, 20, 23].indexOf(i) >= 0 ? 14 : (i === 19 || i === 23 ? 40 : 12)}; });
-    var wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Datos');
-    XLSX.writeFile(wb, nombre);
-  };
 })(jQuery);

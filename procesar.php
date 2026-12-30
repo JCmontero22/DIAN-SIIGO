@@ -8,13 +8,13 @@ $cuentas = array_map(fn($c) => ['codigo' => $c['codigo'], 'nombre' => $c['nombre
 layout_inicio('Procesar reporte', $empresa, 'procesar');
 ?>
 <h1 class="h4">Procesar reporte de la DIAN</h1>
-<p class="text-muted">Suba el Excel tal como se descarga del portal de facturación electrónica. El sistema separa ventas y compras por el NIT de la empresa, arma los asientos y genera el archivo de importación de comprobantes contables de Siigo.</p>
+<p class="text-muted">Suba el Excel tal como se descarga del portal de facturación electrónica, o los XML / ZIP de las facturas (puede seleccionar varios a la vez). El sistema separa ventas y compras por el NIT de la empresa, arma los asientos y genera el archivo de importación de comprobantes contables de Siigo.</p>
 
 <div id="zona" class="zona-archivo card card-body text-center mb-4">
   <i class="bi bi-file-earmark-spreadsheet display-6 text-primary"></i>
-  <p class="mb-1 mt-2 fw-semibold">Arrastre aquí el archivo de la DIAN o haga clic para elegirlo</p>
-  <p class="small text-muted mb-0">Formatos .xls o .xlsx. El archivo se lee en su navegador; al servidor solo viajan los datos de los documentos.</p>
-  <input type="file" id="archivo" accept=".xls,.xlsx,.csv" class="d-none">
+  <p class="mb-1 mt-2 fw-semibold">Arrastre aquí el Excel de la DIAN o los XML / ZIP de las facturas</p>
+  <p class="small text-muted mb-0">Excel (.xls, .xlsx) o facturas electrónicas (.xml, .zip; varios a la vez). Los archivos se leen en su navegador; al servidor solo viajan los datos de los documentos.</p>
+  <input type="file" id="archivo" accept=".xls,.xlsx,.csv,.xml,.zip" multiple class="d-none">
 </div>
 
 <div id="cargando" class="text-center py-5 d-none"><div class="spinner-border text-primary"></div><p class="mt-2 text-muted" id="cargando-txt">Leyendo archivo…</p></div>
@@ -63,6 +63,7 @@ layout_inicio('Procesar reporte', $empresa, 'procesar');
   <div class="modal-footer"><a class="btn btn-outline-secondary" href="<?= h(url('lotes.php?empresa=' . $id)) ?>">Ver historial</a><button class="btn btn-primary" data-bs-dismiss="modal">Listo</button></div>
 </div></div></div>
 <?php
-$datos = json_encode(['empresa' => $id, 'nombre' => $empresa['nombre'], 'cuentas' => $cuentas], JSON_UNESCAPED_UNICODE);
+$maxFilas = (int)(empresa_config($id)['max_filas_archivo'] ?? 500) ?: 500;
+$datos = json_encode(['empresa' => $id, 'nombre' => $empresa['nombre'], 'cuentas' => $cuentas, 'max_filas' => $maxFilas], JSON_UNESCAPED_UNICODE);
 echo "<script>window.EMPRESA = $datos;</script>";
-layout_fin(['assets/vendor/xlsx/xlsx.full.min.js', 'assets/js/lector-dian.js', 'assets/js/terceros.js', 'assets/js/procesar.js']);
+layout_fin(['assets/vendor/xlsx/xlsx.full.min.js', 'assets/js/lector-dian.js', 'assets/vendor/jszip.min.js', 'assets/js/lector-xml.js', 'assets/js/terceros.js', 'assets/js/siigo-excel.js', 'assets/js/procesar.js']);
